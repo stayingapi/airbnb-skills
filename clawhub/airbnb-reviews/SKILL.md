@@ -49,14 +49,14 @@ Base URL: `https://api.stayingapi.com/v1`.
 
 ### `GET /v1/reviews`
 
-Normalized, paginated reviews for one listing on one platform. Required params are platform plus either listingId or url. listingId should be the platform-native id from /v1/search platformListingId; a stays_<platform>_<platformListingId> object id is accepted, normalized, and may supply platform when platform is omitted. Native rating scales are preserved and echoed alongside each rating (TripAdvisor/Airbnb/Vrbo use 5; Booking.com/Expedia/Hotels.com use 10) — never silently rescaled.
+Normalized reviews for one listing on one platform, one page per call (up to limit). Required params are platform plus either listingId or url. listingId should be the platform-native id from /v1/search platformListingId; a stays_<platform>_<platformListingId> object id is accepted, normalized, and may supply platform when platform is omitted. Native rating scales are preserved and echoed alongside each rating (Airbnb and Vrbo use 5; Booking.com uses 10), never silently rescaled. rating may be null when the platform shows none for a review (never 0 for "no rating").
 
 Key parameters:
 - `platform` — **Required.** vrbo | booking | airbnb. Note google is NOT enabled for reviews (400 platform_not_enabled). Use the API value, not the brand name — "booking", not "booking-com".
-- `listingId` — Platform-native id from /v1/search platformListingId. A stays_<platform>_<platformListingId> id is accepted, normalized, and may supply platform when platform is omitted.
+- `listingId` — Platform-native id from /v1/search platformListingId. A stays_<platform>_<platformListingId> id is accepted, normalized, and may supply platform when platform is omitted. For Airbnb, a pasted room URL (any Airbnb domain) is also accepted and reduced to the numeric id; anything else non-numeric returns 400 invalid_parameter.
 - `url` — Full listing URL.
-- `limit` — 1–100.
-- `cursor` — Opaque base64 cursor.
+- `country` — ISO-3166 alpha-2 country (e.g. gb). Booking.com: a bare slug (the platformListingId /v1/search returns) is ambiguous across countries, so pass the search result's location.country here — or a "{country}/{slug}" id, or the full URL. Without it a bare slug is refused with 400 needs_country (free).
+- `limit` — 1–100. One call returns one page; reviews do not paginate (a cursor is a free 400).
 - `language` — ISO-639-1 filter.
 
 
@@ -90,7 +90,8 @@ StayingAPI is **cross-platform**: Airbnb data comes back in the *same unified sc
 
 A live call that has to scrape returns `202` with `data.jobId`, `data.pollUrl` and
 `data.estimatedSeconds` (the `202` itself charges 0). Poll `GET /v1/jobs/{jobId}` (free)
-until `data.status` is TERMINAL — `completed` **or** `failed`.
+until `data.status` is TERMINAL — `completed` **or** `failed`. `estimatedSeconds` is a
+typical duration, not a deadline: Booking.com jobs can take 2–4 minutes, so don't give up early.
 
 - **`completed`** → the payload is at `data.result` (the same schema the sync call returns;
   `data` itself is just `{jobId, result, status}`). `meta` carries `partial`,
@@ -108,7 +109,7 @@ number of attempts. A tight loop hits `429 rate_limit_exceeded` (120 requests/mi
 
 ## Known limitations
 
-- **Pagination:** `limit`/`cursor` are accepted where documented, but availability depends on the endpoint and the upstream source — treat `meta.pagination` as authoritative and stop when `hasMore` is false or `nextCursor` is null.
+- **Pagination:** list endpoints return one page per call (search: up to `limit` per platform, max 40; reviews: up to `limit`, max 100). A `cursor` is a free 400 `invalid_cursor`.
 - **Externally-sourced ids:** a Vrbo id obtained somewhere other than `/v1/search` may not resolve upstream and can produce a failed job (`all_actors_failed`). Prefer ids from `/v1/search` (`platformListingId`).
 - **Platform gaps:** see the support matrix above — `google` has no listing or reviews endpoint.
 
